@@ -97,7 +97,11 @@ that also creates the wallet. The paymaster in the tests (`MockTokenPaymaster`) 
   from anywhere. That needs legal advice first.
 - Never reuse an ephemeral key. The same key gives the same address.
 
-## 9. Open items
+## 9. Other chains
+
+The seed phrase and the wallet code are separate parts. The seed phrase and its key tree do not depend on any chain: every chain gets its own accounts from the same seed under its own coin type (this spec uses `60'` for EVM and leaves the rest free). The wallet code does depend on the chain: `XaoWallet` runs only on EVM chains, so a chain such as Solana needs its own wallet code, built and reviewed on its own, with its own way of doing passkeys, one-time addresses and paying fees in a token. Phase 2 is Base only. On other EVM chains the same wallet can be deployed again, and it gets the same address if the factory and the passkey verifier are deployed through a deterministic deployer (decide this before the first mainnet deployment); the passkey check costs about three times more on a chain without the P-256 precompile. A person's identity in XAO should not be tied to one chain's address, so new work should not add more places where "the person" means "one EVM address".
+
+## 10. Open items
 
 - **Paymaster and a wallet that is not deployed yet.** Real token paymasters may check the token
   allowance before the operation runs (the `approve` is part of the operation). The tests use a

@@ -17,6 +17,9 @@ npx hardhat test     # runs offline against the saved EntryPoint v0.8 code
 | `XaoWallet` | The account. One owner (the seed-derived key) and up to 10 passkeys (one per device). |
 | `XaoWalletFactory` | Creates wallets at a fixed address per (owner, index). No admin. |
 | `XaoPasskeyVerifier` | OpenZeppelin's WebAuthn verifier, deployed once and shared. |
+| `MockTokenPaymaster` (tests only) | Stand-in for a USDC token paymaster. |
+
+Step 3 (more Primaries, the Vault, one-time addresses) is in `lib/` and `docs/STEP3-SPEC.md`.
 
 ## Rules
 
@@ -35,13 +38,14 @@ npx hardhat test     # runs offline against the saved EntryPoint v0.8 code
 - Signature format: `uint16(signer length) || signer || signature`. A signer is 20 bytes
   (an address) or `verifier || key` (ERC-7913); for passkeys the key is `qx || qy`.
 
-## Test fixture
+## Test fixtures
 
-`test/fixtures/entrypoint-v08.json` is the runtime code of the real EntryPoint v0.8 and its
-SenderCreator, copied from Base Sepolia by `scripts/fetchEntryPoint.js`. The tests install it
-at its real address.
+`test/fixtures/entrypoint-v08.json` (the real EntryPoint v0.8 and its SenderCreator) and
+`test/fixtures/announcer-5564.json` (the ERC-5564 Announcer) are runtime code copied from Base
+Sepolia by `scripts/fetchEntryPoint.js`. The tests install them at their real addresses.
 
 ## Not covered yet
 
-- A real bundler on Base Sepolia (passkey checks must be allowed in its validation rules).
+- A real bundler and a real USDC token paymaster on Base Sepolia (passkey checks must be allowed
+  in the bundler's validation rules, and the paymaster must serve a wallet that is not deployed yet).
 - Deployment, and the outside security review (step 7).

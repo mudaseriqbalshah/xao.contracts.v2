@@ -1,6 +1,7 @@
 const { ethers, network } = require("hardhat");
 const crypto = require("crypto");
 const fixture = require("./fixtures/entrypoint-v08.json");
+const announcerFixture = require("./fixtures/announcer-5564.json");
 
 const coder = ethers.AbiCoder.defaultAbiCoder();
 const P256_N = BigInt("0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551");
@@ -13,6 +14,7 @@ const ENTRY_POINT_ABI = [
   "function getNonce(address,uint192) view returns (uint256)",
   "function balanceOf(address) view returns (uint256)",
   "function delegateAndRevert(address,bytes)",
+  "function depositTo(address) payable",
   "error FailedOp(uint256 opIndex, string reason)",
   "event UserOperationEvent(bytes32 indexed,address indexed,address indexed,uint256,bool,uint256,uint256)",
 ];
@@ -26,6 +28,17 @@ async function installEntryPoint() {
 }
 
 // ─── signers ────────────────────────────────────────────────────────────
+
+/** An owner (or one-time) signer made from a private key. */
+function signerFromPrivateKey(privateKey) {
+  const wallet = new ethers.Wallet(privateKey, ethers.provider);
+  return {
+    wallet,
+    address: wallet.address,
+    bytes: wallet.address.toLowerCase(),
+    sign: async (hash) => wallet.signingKey.sign(hash).serialized,
+  };
+}
 
 /** The seed-derived owner: an ordinary Ethereum key. */
 function seedKey() {
@@ -80,7 +93,16 @@ async function deploy() {
   const verifier = await (await ethers.getContractFactory("XaoPasskeyVerifier")).deploy();
   const factory = await (await ethers.getContractFactory("XaoWalletFactory")).deploy();
   const Wallet = await ethers.getContractFactory("XaoWallet");
-  return { entryPoint, bundler, stranger, verifier, factory, Wallet };
+  await network.provider.send("hardhat_setCode", [announcerFixture.address, announcerFixture.code]);
+  const announcer = new ethers.Contract(
+    announcerFixture.address,
+    [
+      "function announce(uint256 schemeId, address stealthAddress, bytes ephemeralPubKey, bytes metadata)",
+      "event Announcement(uint256 indexed schemeId, address indexed stealthAddress, address indexed caller, bytes ephemeralPubKey, bytes metadata)",
+    ],
+    bundler
+  );
+  return { entryPoint, bundler, stranger, verifier, factory, Wallet, announcer };
 }
 
 /** Creates a wallet with the owner's approval of its first passkeys. */
@@ -102,7 +124,7 @@ const executeData = (Wallet, calls) =>
 const pair = (high, low) => ethers.toBeHex((BigInt(high) << 128n) | BigInt(low), 32);
 
 /** Builds, signs and submits one user operation; returns whether its call succeeded. */
-async function sendOp(sys, sender, signer, callData, { initCode = "0x", options } = {}) {
+async function sendOp(sys, sender, signer, callData, { initCode = "0x", options, paymasterAndData = "0x" } = {}) {
   const address = typeof sender === "string" ? sender : sender.target;
   const op = [
     address,
@@ -111,8 +133,8 @@ async function sendOp(sys, sender, signer, callData, { initCode = "0x", options 
     callData,
     pair(2_000_000, 600_000),
     60_000n,
-    pair(1_000_000, 100_000_000),
-    "0x",
+    pair(1_000_000, 6_000_000), // max fee 0.006 gwei, about what Base charges
+    paymasterAndData,
     "0x",
   ];
   op[8] = await signWith(signer, await sys.entryPoint.getUserOpHash(op), options);
@@ -135,6 +157,7 @@ module.exports = {
   deploy,
   createWallet,
   seedKey,
+  signerFromPrivateKey,
   passkey,
   pack,
   signWith,

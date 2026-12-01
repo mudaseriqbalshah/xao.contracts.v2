@@ -1,0 +1,11 @@
+{
+  "name": "xao-wallet-contracts",
+  "private": true,
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.7.0"
+  }
+}

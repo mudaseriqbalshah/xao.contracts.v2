@@ -1,0 +1,47 @@
+# XAO wallet contracts (Phase 2G)
+
+The smart account behind every XAO wallet. It has its own Hardhat project because
+it needs OpenZeppelin 5.7 and compiler 0.8.26; the contracts in the parent folder
+stay on 0.8.20 and OpenZeppelin 5.4 exactly as deployed.
+
+```
+cd wallet
+npm install          # OpenZeppelin 5.7 only; Hardhat comes from the parent folder
+npx hardhat test     # runs offline against the saved EntryPoint v0.8 code
+```
+
+## What is here
+
+| Contract | Role |
+|---|---|
+| `XaoWallet` | The account. One owner (the seed-derived key) and up to 10 passkeys (one per device). |
+| `XaoWalletFactory` | Creates wallets at a fixed address per (owner, index). No admin. |
+| `XaoPasskeyVerifier` | OpenZeppelin's WebAuthn verifier, deployed once and shared. |
+
+## Rules
+
+- The **owner** can do everything. Only the owner can change the owner, add or remove
+  passkeys, or upgrade the wallet.
+- A **passkey** can only sign `execute` (send, pay, call). It cannot reach the owner-only
+  functions, not directly and not by having the wallet call itself.
+- XAO has no role in a wallet: no admin, no recovery, no upgrade.
+- The address depends only on the owner and an index, so it exists before deployment
+  (setup is free) and can be found again from the seed phrase alone.
+- First passkeys are installed at creation only with the owner's EIP-712 approval of that
+  exact list, so nobody can deploy a wallet with their own passkey.
+- EntryPoint v0.8 (`0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108`), which more bundlers
+  support than v0.9.
+- Message signatures (ERC-1271) use ERC-7739, so a signature is good for one wallet only.
+- Signature format: `uint16(signer length) || signer || signature`. A signer is 20 bytes
+  (an address) or `verifier || key` (ERC-7913); for passkeys the key is `qx || qy`.
+
+## Test fixture
+
+`test/fixtures/entrypoint-v08.json` is the runtime code of the real EntryPoint v0.8 and its
+SenderCreator, copied from Base Sepolia by `scripts/fetchEntryPoint.js`. The tests install it
+at its real address.
+
+## Not covered yet
+
+- A real bundler on Base Sepolia (passkey checks must be allowed in its validation rules).
+- Deployment, and the outside security review (step 7).

@@ -326,6 +326,37 @@ describe("XaoWallet", () => {
       expect(await sys.wallet.passkeys()).to.deep.equal([sys.phone.bytes]);
     });
 
+    it("moves the wallet's own USDC, tickets and ETH from the owner's address, with no bundler", async () => {
+      const sys = await loadFixture(withWallet);
+      const usdc = await (await ethers.getContractFactory("MockUSDC")).deploy();
+      const ticket = await (await ethers.getContractFactory("MockTicket")).deploy();
+      const membership = await (await ethers.getContractFactory("MockMembership")).deploy();
+      await usdc.mint(sys.wallet.target, 50_000_000n);
+      await ticket.safeMint(sys.wallet.target, 1);
+      await membership.mint(sys.wallet.target, 7, 3);
+
+      // the owner's address pays the gas; it holds ETH, the wallet's money stays in the wallet
+      await sys.bundler.sendTransaction({ to: sys.owner.address, value: ethers.parseEther("1") });
+      const to = randomAddress();
+      const calls = [
+        { to: usdc.target, data: usdc.interface.encodeFunctionData("transfer", [to, 20_000_000n]) },
+        { to: ticket.target, data: ticket.interface.encodeFunctionData("transferFrom", [sys.wallet.target, to, 1]) },
+        { to: membership.target, data: membership.interface.encodeFunctionData("safeTransferFrom", [sys.wallet.target, to, 7, 3, "0x"]) },
+        { to: to, value: ethers.parseEther("0.25") },
+      ];
+      const execution = coder.encode(["tuple(address,uint256,bytes)[]"], [calls.map((c) => [c.to, c.value ?? 0n, c.data ?? "0x"])]);
+      await sys.wallet.connect(sys.owner.wallet).execute(BATCH_MODE, execution);
+
+      expect(await usdc.balanceOf(to)).to.equal(20_000_000n);
+      expect(await usdc.balanceOf(sys.wallet.target)).to.equal(30_000_000n);
+      expect(await ticket.ownerOf(1)).to.equal(to);
+      expect(await membership.balanceOf(to, 7)).to.equal(3n);
+      expect(await ethers.provider.getBalance(to)).to.equal(ethers.parseEther("0.25"));
+      // and a passkey, which can only sign inside a bundler request, has no such path
+      await expect(sys.stranger.sendTransaction({ to: sys.wallet.target, data: sys.Wallet.interface.encodeFunctionData("execute", [BATCH_MODE, execution]) }))
+        .to.be.revertedWithCustomError(sys.wallet, "AccountUnauthorized");
+    });
+
     it("hands the wallet to a new owner key; the old one loses all power", async () => {
       const sys = await loadFixture(withWallet);
       const next = seedKey();

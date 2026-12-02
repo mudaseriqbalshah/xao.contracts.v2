@@ -20,6 +20,7 @@ npx hardhat test     # runs offline against the saved EntryPoint v0.8 code
 | `MockTokenPaymaster` (tests only) | Stand-in for a USDC token paymaster. |
 
 Step 3 (more Primaries, the Vault, one-time addresses) is in `lib/` and `docs/STEP3-SPEC.md`.
+Step 5 (automatic money sharing, `EarningsSplitter` in the main contracts project) is in `docs/STEP5-SPEC.md`.
 
 ## Rules
 

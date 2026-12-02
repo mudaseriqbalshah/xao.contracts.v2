@@ -364,6 +364,67 @@ describe("StandingAgreement", function () {
       expect(await registry.isEdgeActive(id)).to.equal(false);
     });
   });
+  describe("When it was in effect (wasInEffectAt)", function () {
+    it("is not in effect until the last signature, and records when that was", async function () {
+      const ag = await create(factory, band, init(band.address, member.address));
+      expect(await ag.activatedAt()).to.equal(0);
+      expect(await ag.wasInEffectAt(await time.latest())).to.equal(false);
+      await ag.connect(band).sign();
+      expect(await ag.activatedAt()).to.equal(0);
+      await ag.connect(member).sign();
+      const at = await ag.activatedAt();
+      expect(at).to.equal(await time.latest());
+      expect(await ag.wasInEffectAt(at)).to.equal(true);
+      expect(await ag.wasInEffectAt(at - 1n)).to.equal(false);
+    });
+
+    it("stays true for times before it was terminated, false from then on", async function () {
+      const ag = await create(factory, band, init(band.address, member.address));
+      await ag.connect(band).sign();
+      await ag.connect(member).sign();
+      await time.increase(1_000);
+      const before = await time.latest();
+      await time.increase(1_000);
+      await ag.connect(member).terminate("ipfs://x");
+      const ended = await ag.endedAt();
+      expect(ended).to.equal(await time.latest());
+      expect(await ag.wasInEffectAt(before)).to.equal(true);
+      expect(await ag.wasInEffectAt(ended - 1n)).to.equal(true);
+      expect(await ag.wasInEffectAt(ended)).to.equal(false);
+      expect(await ag.wasInEffectAt(ended + 1_000n)).to.equal(false);
+    });
+
+    it("records when it was superseded", async function () {
+      const old = await create(factory, band, init(band.address, member.address));
+      await old.connect(band).sign();
+      await old.connect(member).sign();
+      const next = await create(factory, band, init(band.address, member.address, { supersedes: old.target }));
+      await old.connect(band).supersedeWith(next.target);
+      expect(await old.endedAt()).to.equal(0);                 // one vote is not enough
+      await old.connect(member).supersedeWith(next.target);
+      expect(await old.endedAt()).to.equal(await time.latest());
+    });
+
+    it("respects the effective window", async function () {
+      const now = BigInt(await time.latest());
+      const ag = await create(factory, band, init(band.address, member.address, {
+        effectiveFrom: now + 5_000n, effectiveTo: now + 9_000n,
+      }));
+      await ag.connect(band).sign();
+      await ag.connect(member).sign();
+      expect(await ag.wasInEffectAt(now + 4_999n)).to.equal(false);
+      expect(await ag.wasInEffectAt(now + 5_000n)).to.equal(true);
+      expect(await ag.wasInEffectAt(now + 9_000n)).to.equal(true);
+      expect(await ag.wasInEffectAt(now + 9_001n)).to.equal(false);
+    });
+
+    it("an agreement ended before it was ever signed was never in effect", async function () {
+      const ag = await create(factory, band, init(band.address, member.address));
+      await ag.connect(band).terminate("ipfs://never");
+      expect(await ag.activatedAt()).to.equal(0);
+      expect(await ag.wasInEffectAt(await time.latest())).to.equal(false);
+    });
+  });
 });
 
 describe("XaoRoles", function () {

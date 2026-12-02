@@ -93,6 +93,8 @@ contract StandingAgreement is IGraphParties {
     address public supersedes;
     address public supersededBy;
     address public terminatedBy;
+    uint64  public activatedAt;     // when the last signature made it Active; 0 = never active
+    uint64  public endedAt;         // when it was terminated or superseded; 0 = not ended
 
     mapping(address => bool)    public hasSigned;
     mapping(address => address) public supersedeVote;   // party => proposed replacement
@@ -172,6 +174,7 @@ contract StandingAgreement is IGraphParties {
 
         if (hasSigned[partyA] && (partyB == address(0) || hasSigned[partyB])) {
             status = Status.Active;
+            activatedAt = uint64(block.timestamp);
             emit Activated();
         }
     }
@@ -185,6 +188,7 @@ contract StandingAgreement is IGraphParties {
 
         status = Status.Terminated;
         terminatedBy = msg.sender;
+        endedAt = uint64(block.timestamp);
         emit Terminated(msg.sender, reasonCID);
     }
 
@@ -207,6 +211,7 @@ contract StandingAgreement is IGraphParties {
         if (aAgrees && bAgrees) {
             supersededBy = newAgreement;
             status = Status.Superseded;
+            endedAt = uint64(block.timestamp);
             emit Superseded(newAgreement);
         }
     }
@@ -218,6 +223,18 @@ contract StandingAgreement is IGraphParties {
         return status == Status.Active
             && block.timestamp >= effectiveFrom
             && (effectiveTo == 0 || block.timestamp <= effectiveTo);
+    }
+
+    /// @notice True if the agreement was in effect at time `t`: it had become
+    ///         Active by then, `t` is inside its effective window, and it had not
+    ///         ended yet. Used to decide who shares in a show that started at `t`,
+    ///         so a member who leaves after the show still gets their share.
+    function wasInEffectAt(uint64 t) external view returns (bool) {
+        return activatedAt != 0
+            && t >= activatedAt
+            && t >= effectiveFrom
+            && (effectiveTo == 0 || t <= effectiveTo)
+            && (endedAt == 0 || t < endedAt);
     }
 
     function getStreamSplits(Stream stream) external view returns (Split[] memory) {

@@ -43,3 +43,7 @@ npm-debug.log*
 # Build
 dist/
 build/
+# Foundry
+out-foundry/
+cache-foundry/
+/lib/

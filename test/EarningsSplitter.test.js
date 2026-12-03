@@ -150,6 +150,24 @@ describe("EarningsSplitter", function () {
       expect(await splitter.distributed(artist.address, b.escrow.target, Stream.Other)).to.equal(USDC(6));
     });
 
+    it("shares only the new part when more arrives in the same stream later", async function () {
+      const b = await newShow("same-stream-twice");
+      const ag = await makeAgreement(artist, member, [
+        { stream: Stream.Other, splits: [{ recipient: member.address, bps: 1_000 }, { recipient: artist.address, bps: 9_000 }] },
+      ]);
+      await splitter.connect(artist).addAgreement(artist.address, ag.target);
+      await approveSplitter();
+      await payOut(b);                                                    // the sweep: nothing in Other yet
+
+      for (const round of [1, 2, 3]) {
+        await usdc.mint(b.escrow.target, USDC(100));
+        await b.escrow.connect(stranger).distributeLateFunds();           // the artist earns $60 in Other each time
+        await splitter.distribute(artist.address, b.escrow.target);
+        expect(await usdc.balanceOf(member.address)).to.equal(USDC(6) * BigInt(round));   // 10% of the new $60 only
+        expect(await splitter.distributed(artist.address, b.escrow.target, Stream.Other)).to.equal(USDC(60) * BigInt(round));
+      }
+    });
+
     it("never shares money that did not come from the escrow", async function () {
       const b = await newShow("moved-in");
       const ag = await makeAgreement(artist, member, memberStreams(member, artist));

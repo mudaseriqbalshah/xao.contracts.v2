@@ -1,0 +1,23 @@
+# Fuzz and invariant tests for the wallet. Hardhat stays the main test tool.
+# forge-std comes from the parent project: run `forge install foundry-rs/forge-std --no-git` there once.
+# Run: forge test
+[profile.default]
+src = "test/foundry/harness"
+test = "test/foundry"
+out = "out-foundry"
+cache_path = "cache-foundry"
+solc = "0.8.26"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+allow_paths = ["../lib"]
+remappings = [
+  "@openzeppelin/=node_modules/@openzeppelin/",
+  "forge-std/=../lib/forge-std/src/",
+]
+
+[invariant]
+runs = 128
+depth = 80
+fail_on_revert = false

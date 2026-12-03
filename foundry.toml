@@ -1,0 +1,23 @@
+# Foundry is used only for fuzz and invariant tests. Hardhat stays the main test tool.
+# Setup once:  forge install foundry-rs/forge-std --no-git     (lib/ is not committed)
+# Run:         forge test
+[profile.default]
+src = "test/foundry/harness"   # small on purpose: only what the tests import gets compiled
+test = "test/foundry"
+out = "out-foundry"
+cache_path = "cache-foundry"
+libs = ["lib", "node_modules"]
+solc = "0.8.20"
+evm_version = "paris"
+optimizer = true
+optimizer_runs = 80
+via_ir = true
+remappings = [
+  "@openzeppelin/=node_modules/@openzeppelin/",
+  "forge-std/=lib/forge-std/src/",
+]
+
+[invariant]
+runs = 128
+depth = 80
+fail_on_revert = false

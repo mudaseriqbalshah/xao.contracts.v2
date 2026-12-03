@@ -3,6 +3,10 @@ pragma solidity ^0.8.20;
 
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import "@openzeppelin/contracts/token/ERC721/utils/ERC721Holder.sol";
+import "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
+import "@openzeppelin/contracts/token/ERC1155/utils/ERC1155Holder.sol";
 import "../interfaces/IMiniOrg.sol";
 import "../interfaces/IGraphAuthorizer.sol";
 import "../interfaces/IGraphParties.sol";
@@ -30,7 +34,7 @@ import "../libraries/XaoRoles.sol";
 ///        - At most MAX_GRANTS grants are attached at once, so permission
 ///          checks cannot run out of gas.
 ///        - Owner grants are permanent and end only here (see MiniOrgGrant).
-contract MiniOrgWallet is IMiniOrgWallet, IGraphAuthorizer {
+contract MiniOrgWallet is IMiniOrgWallet, IGraphAuthorizer, ERC721Holder, ERC1155Holder {
     using SafeERC20 for IERC20;
 
     error AlreadyInitialized();
@@ -75,6 +79,8 @@ contract MiniOrgWallet is IMiniOrgWallet, IGraphAuthorizer {
     event ExecutedAsParty(address indexed by, address indexed target, bytes4 selector);
     event ERC20Transferred(address indexed token, address indexed to, uint256 amount);
     event ERC20Approved(address indexed token, address indexed spender, uint256 amount);
+    event ERC721Transferred(address indexed token, address indexed to, uint256 tokenId);
+    event ERC1155Transferred(address indexed token, address indexed to, uint256 id, uint256 amount);
 
     /// @dev Locks the implementation; only clones can be initialized.
     constructor() {
@@ -271,6 +277,27 @@ contract MiniOrgWallet is IMiniOrgWallet, IGraphAuthorizer {
         _requireTreasuryHere();
         IERC20(token).forceApprove(spender, amount);
         emit ERC20Approved(token, spender, amount);
+    }
+
+    // ─── NFTs (only when this wallet itself holds the funds) ──────────────
+    //
+    // The org can receive NFTs (tickets, memberships, anything sent with a safe
+    // transfer) because it is an ERC-721 and ERC-1155 receiver. It sends them out
+    // under the same rule as tokens: treasurers and owners, when the org holds its
+    // own funds. An NFT that is soulbound stays where it is.
+
+    /// @notice Send an ERC-721 held by the org. Treasurers and owners only.
+    function transferERC721(address token, address to, uint256 tokenId) external {
+        _requireTreasuryHere();
+        IERC721(token).safeTransferFrom(address(this), to, tokenId);
+        emit ERC721Transferred(token, to, tokenId);
+    }
+
+    /// @notice Send ERC-1155 units held by the org. Treasurers and owners only.
+    function transferERC1155(address token, address to, uint256 id, uint256 amount) external {
+        _requireTreasuryHere();
+        IERC1155(token).safeTransferFrom(address(this), to, id, amount, "");
+        emit ERC1155Transferred(token, to, id, amount);
     }
 
     // ─── INTERNAL ─────────────────────────────────────────────────────────

@@ -508,4 +508,96 @@ describe("Mini-Org (wallet, grants, factory)", function () {
       expect(await w.isMember(member.address)).to.equal(true);
     });
   });
+
+  // ─── NFTs ───────────────────────────────────────────────────────────────
+  describe("holding and sending NFTs", function () {
+    let w, nft, multi;
+
+    beforeEach(async function () {
+      ({ w } = await matureOrg());
+      await grantAndAttach(w, ownerA, GRANT.TREASURER, [as(treasurer, ROLE.TREASURER)]);
+      await grantAndAttach(w, ownerA, GRANT.ADMIN, [as(admin, ROLE.ADMIN)]);
+      await grantAndAttach(w, ownerA, GRANT.OPERATOR, [as(operator, ROLE.OPERATOR)]);
+      nft   = await (await ethers.getContractFactory("MockNFT721")).deploy();
+      multi = await (await ethers.getContractFactory("MockNFT1155")).deploy();
+    });
+
+    it("receives an ERC-721 sent with a safe transfer or a safe mint, and a plain mint", async function () {
+      await nft.safeMint(w.target, 1);
+      await nft.mint(w.target, 2);
+      await nft.mint(stranger.address, 3);
+      await nft.connect(stranger)["safeTransferFrom(address,address,uint256)"](stranger.address, w.target, 3);
+      expect(await nft.ownerOf(1)).to.equal(w.target);
+      expect(await nft.ownerOf(2)).to.equal(w.target);
+      expect(await nft.ownerOf(3)).to.equal(w.target);
+      expect(await nft.balanceOf(w.target)).to.equal(3);
+    });
+
+    it("receives ERC-1155 units, one id or several at once", async function () {
+      await multi.mint(stranger.address, 7, 10);
+      await multi.mint(stranger.address, 8, 5);
+      await multi.connect(stranger).safeTransferFrom(stranger.address, w.target, 7, 4, "0x");
+      await multi.connect(stranger).safeBatchTransferFrom(stranger.address, w.target, [7, 8], [6, 5], "0x");
+      expect(await multi.balanceOf(w.target, 7)).to.equal(10);
+      expect(await multi.balanceOf(w.target, 8)).to.equal(5);
+    });
+
+    it("says it can receive NFTs", async function () {
+      expect(await w.supportsInterface("0x01ffc9a7")).to.equal(true);   // ERC-165
+      expect(await w.supportsInterface("0x4e2312e0")).to.equal(true);   // ERC-1155 receiver
+      expect(await w.supportsInterface("0xffffffff")).to.equal(false);
+    });
+
+    it("sends an ERC-721 out for a treasurer and for an owner, and says so", async function () {
+      await nft.mint(w.target, 1);
+      await nft.mint(w.target, 2);
+      await expect(w.connect(treasurer).transferERC721(nft.target, member.address, 1))
+        .to.emit(w, "ERC721Transferred").withArgs(nft.target, member.address, 1);
+      await w.connect(ownerA).transferERC721(nft.target, stranger.address, 2);
+      expect(await nft.ownerOf(1)).to.equal(member.address);
+      expect(await nft.ownerOf(2)).to.equal(stranger.address);
+    });
+
+    it("sends ERC-1155 units out for a treasurer and for an owner, and says so", async function () {
+      await multi.mint(w.target, 7, 10);
+      await expect(w.connect(treasurer).transferERC1155(multi.target, member.address, 7, 3))
+        .to.emit(w, "ERC1155Transferred").withArgs(multi.target, member.address, 7, 3);
+      await w.connect(ownerA).transferERC1155(multi.target, stranger.address, 7, 7);
+      expect(await multi.balanceOf(member.address, 7)).to.equal(3);
+      expect(await multi.balanceOf(stranger.address, 7)).to.equal(7);
+      expect(await multi.balanceOf(w.target, 7)).to.equal(0);
+    });
+
+    it("does not let an admin, an operator, a member or a stranger send NFTs out", async function () {
+      await nft.mint(w.target, 1);
+      await multi.mint(w.target, 7, 10);
+      for (const who of [admin, operator, member, stranger]) {
+        await expect(w.connect(who).transferERC721(nft.target, who.address, 1))
+          .to.be.revertedWithCustomError(w, "NotAuthorized");
+        await expect(w.connect(who).transferERC1155(multi.target, who.address, 7, 1))
+          .to.be.revertedWithCustomError(w, "NotAuthorized");
+      }
+      expect(await nft.ownerOf(1)).to.equal(w.target);
+    });
+
+    it("cannot send what it does not hold, or to a contract that cannot receive it", async function () {
+      await nft.mint(stranger.address, 9);
+      await expect(w.connect(ownerA).transferERC721(nft.target, member.address, 9)).to.be.reverted;
+      await nft.mint(w.target, 1);
+      await expect(w.connect(ownerA).transferERC721(nft.target, registry.target, 1)).to.be.reverted;
+      await expect(w.connect(ownerA).transferERC1155(multi.target, member.address, 7, 1)).to.be.reverted;
+      expect(await nft.ownerOf(1)).to.equal(w.target);
+    });
+
+    it("leaves NFTs to the external treasury when the org keeps its funds elsewhere", async function () {
+      const other = await newOrg(boot, ethers.id("safe-org"), [boot.address], stranger.address);
+      await grantAndAttach(other, boot, GRANT.OWNER, [as(ownerB, ROLE.OWNER)]);
+      await nft.mint(other.target, 1);
+      await multi.mint(other.target, 7, 1);
+      await expect(other.connect(ownerB).transferERC721(nft.target, member.address, 1))
+        .to.be.revertedWithCustomError(other, "TreasuryIsElsewhere");
+      await expect(other.connect(ownerB).transferERC1155(multi.target, member.address, 7, 1))
+        .to.be.revertedWithCustomError(other, "TreasuryIsElsewhere");
+    });
+  });
 });

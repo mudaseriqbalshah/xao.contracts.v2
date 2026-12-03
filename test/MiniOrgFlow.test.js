@@ -282,4 +282,68 @@ describe("Mini-Org wallets as show parties", function () {
       expect(await sys.registry.edgeStatus(id)).to.equal(EdgeStatus.Active);
     });
   });
+
+  // ─── SHARING WHAT THE BAND EARNED ───────────────────────────────────────
+  describe("sharing what an org earned, by its standing agreements", function () {
+    let splitter, agreement;
+
+    beforeEach(async function () {
+      const impl = await (await ethers.getContractFactory("StandingAgreement")).deploy();
+      const agrFactory = await (await ethers.getContractFactory("StandingAgreementFactory")).deploy(impl.target);
+      splitter = await (await ethers.getContractFactory("EarningsSplitter")).deploy(sys.factory.target, sys.registry.target);
+
+      // The band member proposes (a party must create it); the band signs through its owner.
+      const init = {
+        partyA: orgB.target, partyB: memberA.address, kind: 1, effectiveFrom: 0, effectiveTo: 0,
+        termsHash: ethers.id("band-membership"), termsCID: "ipfs://m", supersedes: ZERO_ADDRESS,
+        streams: [
+          { stream: Stream.Guarantee,     splits: [{ recipient: memberA.address, bps: 2_000 }, { recipient: orgB.target, bps: 8_000 }] },
+          { stream: Stream.TicketRevenue, splits: [{ recipient: memberA.address, bps: 1_000 }, { recipient: orgB.target, bps: 9_000 }] },
+        ],
+        flatPayments: [], flags: [],
+      };
+      const receipt = await (await agrFactory.connect(memberA).createAgreement(init)).wait();
+      const log = receipt.logs.map((l) => { try { return agrFactory.interface.parseLog(l); } catch { return null; } })
+        .find((l) => l && l.name === "AgreementCreated");
+      agreement = await ethers.getContractAt("StandingAgreement", log.args.agreement);
+      await call(orgB, ownerB, agreement, agreement, "sign");
+      await agreement.connect(memberA).sign();
+    });
+
+    it("pays the member out of the band's wallet after the band's owner sets the plan and its treasurer allows it", async function () {
+      await splitter.connect(ownerB).addAgreement(orgB.target, agreement.target);
+      await orgB.connect(trB).approveERC20(usdc.target, splitter.target, ethers.MaxUint256);
+
+      const b = await signedShow("shared-show");
+      await fund(b, USDC(1_000));
+      await time.increaseTo(showEnd);
+      await b.escrow.connect(stranger).executeFinalSweep();
+      expect(await usdc.balanceOf(orgB.target)).to.equal(USDC(800));
+
+      await splitter.connect(stranger).distribute(orgB.target, b.escrow.target);
+      expect(await usdc.balanceOf(memberA.address)).to.equal(USDC(130));
+      expect(await usdc.balanceOf(orgB.target)).to.equal(USDC(670));
+      expect(await usdc.balanceOf(splitter.target)).to.equal(0);
+    });
+
+    it("lets the band's owner change the plan, but not its operator or treasurer", async function () {
+      await expect(splitter.connect(opB).addAgreement(orgB.target, agreement.target))
+        .to.be.revertedWithCustomError(splitter, "NotPlanAuthority");
+      await expect(splitter.connect(trB).addAgreement(orgB.target, agreement.target))
+        .to.be.revertedWithCustomError(splitter, "NotPlanAuthority");
+      await splitter.connect(ownerB).addAgreement(orgB.target, agreement.target);
+      await splitter.connect(ownerB).removeAgreement(orgB.target, agreement.target);
+    });
+
+    it("cannot take the band's tokens without the treasurer's allowance", async function () {
+      await splitter.connect(ownerB).addAgreement(orgB.target, agreement.target);
+      const b = await signedShow("no-allowance");
+      await fund(b, USDC(1_000));
+      await time.increaseTo(showEnd);
+      await b.escrow.connect(stranger).executeFinalSweep();
+      await expect(splitter.connect(stranger).distribute(orgB.target, b.escrow.target))
+        .to.be.revertedWithCustomError(splitter, "PullFailed");
+      expect(await usdc.balanceOf(orgB.target)).to.equal(USDC(800));
+    });
+  });
 });

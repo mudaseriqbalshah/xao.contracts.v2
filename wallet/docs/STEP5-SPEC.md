@@ -28,9 +28,9 @@ each payment: anyone can call `distribute(payee, escrow)`.
 
 | Part | Rule |
 |---|---|
-| Default agreements | `addAgreement` / `removeAgreement`. At most 20 active, 50 over the plan's life (removed ones stay for history). The payee must be a party of the agreement. |
+| Default agreements | `addAgreement` / `removeAgreement`. At most 20 active, 50 over the plan's life (removed ones stay for history), and at most 150 payments (see section 5a). The payee must be a party of the agreement. |
 | Leave one out of one show | `excludeForShow(payee, escrow, agreement)`, only before the show starts. The agreement's other party does not need to agree; the event `AgreementExcluded` names them, for the app to tell them. |
-| Fill-in for one show | `addFillIn(payee, escrow, agreement, edgeMetaHash)`, only before the show starts. The agreement must be linked to the show by an active `APPLIES_TO` edge in GraphRegistry (all parties of both ends confirmed). At most 10 per show. |
+| Fill-in for one show | `addFillIn(payee, escrow, agreement, edgeMetaHash)`, only before the show starts. The agreement must be linked to the show by an active `APPLIES_TO` edge in GraphRegistry (all parties of both ends confirmed). At most 10 per show and 50 payments per show. |
 | Who may change the plan | The payee itself, or, if the payee is a Mini-Org, anyone with the owner or admin role there. Not treasurers or operators. A passkey of a person's wallet can do it, since it can call `execute`. |
 
 ## 4. Everything is judged at the show's start
@@ -64,16 +64,37 @@ deployment: agreements made by the old deployment have no `wasInEffectAt`, and t
 - If a recipient's transfer fails (for example a token that blocks addresses), that amount is held
   for them in `unclaimed[token][recipient]` and they take it with `claim(token)`. Everyone else is paid.
 
+## 5a. How much one call can pay (gas)
+
+A *payment* is one split to one recipient (other than the payee) in one stream. `distribute` makes one
+transfer per payment, so a plan that is too big could not finish inside one transaction and the show's
+members would never be paid. The plan therefore limits payments, counted when an agreement is added
+(an agreement's splits never change):
+
+- default agreements: at most `MAX_PLAN_PAYMENTS` = 150 together (counting every stream, whether or not it earned),
+- fill-ins of one show: at most `MAX_FILL_IN_PAYMENTS` = 50.
+
+Because everything is judged at the show's start, the set of agreements for one show is always inside
+the limits: at most 150 + 50 = 200 payments in one call.
+
+Measured on the local chain (`test/EarningsSplitterGas.test.js`, new recipients, plain token): about
+39,000 gas per payment plus about 170,000 fixed. The most one call can make (200 payments) is about
+8.0 million gas, 47% of the 16,777,216 per-transaction cap (EIP-7825). That leaves room for a token that costs
+twice as much as a plain one. A real USDC transfer costs more than the test token, so re-measure on Base
+Sepolia with the real token.
+
 ## 6. Not in this step
 
 - Tour pay (`TourSettlementEscrow` has no `earnedBy`).
 - Merch and bar sources (the interface is ready).
 - The app: the allowance step, calling `distribute` after a payment, showing the `AgreementExcluded` notice.
 - Deployment, and the outside security review.
-- A test for `nonReentrant` (needs a hostile token).
 
 ## 7. Open items
 
-- The `distribute` cost grows with agreements, splits and streams (worst case far above one block);
-  normal plans are small. The plan caps limit it.
+- Gas with the real USDC on Base Sepolia (section 5a is measured with a plain test token).
+- The splitter accepts any contract that names the payee as a party and answers `getStreamSplits`; it
+  does not check that the agreement came from the official `StandingAgreementFactory`. Only the payee's
+  own plan authority can add one, so a fake agreement can only hurt its own plan. An official-factory
+  check would need a registry in the factory.
 - Whether the keeper that calls `distribute` is the app, a service, or each recipient.

@@ -552,6 +552,166 @@ describe("EarningsSplitter", function () {
     });
   });
 
+  // ─── odd tokens, edges and views ────────────────────────────────────────────
+
+  describe("edges", function () {
+    it("treats a token that answers false (instead of reverting) as a failed pull or a failed send", async function () {
+      const hsys = await deploySystem("MockHostileERC20");
+      const token = hsys.usdc;
+      const b = await newShow("false-answers", hsys);
+      const ag = await makeAgreement(artist, member, memberStreams(member, artist));
+      const sp = await (await ethers.getContractFactory("EarningsSplitter")).deploy(hsys.factory.target, hsys.registry.target);
+      await sp.connect(artist).addAgreement(artist.address, ag.target);
+      await token.connect(artist).approve(sp.target, ethers.MaxUint256);
+      await payOut(b, token);
+
+      await token.setFalseOnTransferFrom(true);
+      await expect(sp.distribute(artist.address, b.escrow.target)).to.be.revertedWithCustomError(sp, "PullFailed");
+      expect(await sp.distributed(artist.address, b.escrow.target, Stream.Guarantee)).to.equal(0);
+      await token.setFalseOnTransferFrom(false);
+
+      await token.setFalseOnTransfer(true);
+      await expect(sp.distribute(artist.address, b.escrow.target))
+        .to.emit(sp, "PaymentHeld").withArgs(token.target, member.address, USDC(100));
+      expect(await sp.unclaimed(token.target, member.address)).to.equal(USDC(100) + USDC(30));
+      await expect(sp.connect(member).claim(token.target)).to.be.revertedWithCustomError(sp, "NothingToClaim");
+      expect(await sp.unclaimed(token.target, member.address)).to.equal(USDC(130));    // still there
+    });
+
+    it("cannot be re-entered by a token while it is sharing", async function () {
+      const hsys = await deploySystem("MockHostileERC20");
+      const token = hsys.usdc;
+      const b = await newShow("reenter", hsys);
+      const ag = await makeAgreement(artist, member, memberStreams(member, artist));
+      const sp = await (await ethers.getContractFactory("EarningsSplitter")).deploy(hsys.factory.target, hsys.registry.target);
+      await sp.connect(artist).addAgreement(artist.address, ag.target);
+      await token.connect(artist).approve(sp.target, ethers.MaxUint256);
+      await payOut(b, token);
+      await token.setReenter(sp.target, sp.interface.encodeFunctionData("distribute", [artist.address, b.escrow.target]));
+
+      await sp.distribute(artist.address, b.escrow.target);
+      expect(await token.reenterRan()).to.equal(true);
+      expect(await token.reenterSucceeded()).to.equal(false);       // the guard refused it
+      expect(await token.balanceOf(member.address)).to.equal(USDC(130));
+    });
+
+    it("skips a fill-in that was not in effect when the show started", async function () {
+      const b = await newShow("fill-ended");
+      const fill = await makeAgreement(artist, fillIn, memberStreams(fillIn, artist));
+      await edge(fill.target, b.show.target, [artist, fillIn, promoter]);
+      await splitter.connect(artist).addFillIn(artist.address, b.escrow.target, fill.target, ZERO_HASH);
+      await fill.connect(fillIn).terminate("ipfs://gone");          // ends before the show starts
+      await approveSplitter();
+      await payOut(b);
+      await splitter.distribute(artist.address, b.escrow.target);
+      expect(await usdc.balanceOf(fillIn.address)).to.equal(0);
+      expect(await splitter.agreementsFor(artist.address, b.escrow.target)).to.deep.equal([]);
+    });
+
+    it("works when the payee is the second party of the agreement, and names the first party", async function () {
+      const b = await newShow("payee-b");
+      const ag = await makeAgreement(member, artist, memberStreams(member, artist));
+      await splitter.connect(artist).addAgreement(artist.address, ag.target);
+      await expect(splitter.connect(artist).excludeForShow(artist.address, b.escrow.target, ag.target))
+        .to.emit(splitter, "AgreementExcluded").withArgs(artist.address, b.escrow.target, ag.target, member.address);
+    });
+
+    it("refuses to change a show that is not an official escrow", async function () {
+      const ag = await makeAgreement(artist, member, memberStreams(member, artist));
+      await splitter.connect(artist).addAgreement(artist.address, ag.target);
+      await expect(splitter.connect(artist).excludeForShow(artist.address, stranger.address, ag.target))
+        .to.be.revertedWithCustomError(splitter, "NotAnOfficialEscrow");
+      await expect(splitter.connect(artist).addFillIn(artist.address, stranger.address, ag.target, ZERO_HASH))
+        .to.be.revertedWithCustomError(splitter, "NotAnOfficialEscrow");
+    });
+
+    it("keeps exclusions apart by agreement, and lists the plan and the fill-ins", async function () {
+      const b = await newShow("lists");
+      const ag1 = await makeAgreement(artist, member, memberStreams(member, artist));
+      const ag2 = await makeAgreement(artist, agent, memberStreams(agent, artist));
+      await splitter.connect(artist).addAgreement(artist.address, ag1.target);
+      await splitter.connect(artist).addAgreement(artist.address, ag2.target);
+      await splitter.connect(artist).excludeForShow(artist.address, b.escrow.target, ag2.target);   // the second one in the list
+      expect(await splitter.agreementsFor(artist.address, b.escrow.target)).to.deep.equal([ag1.target]);
+
+      const entries = await splitter.getEntries(artist.address);
+      expect(entries.map((e) => e.agreement)).to.deep.equal([ag1.target, ag2.target]);
+      expect(entries.every((e) => e.removedAt === 0n)).to.equal(true);
+
+      await edge(ag1.target, b.show.target, [artist, member, promoter]);
+      await splitter.connect(artist).addFillIn(artist.address, b.escrow.target, ag1.target, ZERO_HASH);
+      expect(await splitter.getFillIns(artist.address, b.escrow.target)).to.deep.equal([ag1.target]);
+    });
+  });
+
+  // ─── limits on how much one call has to pay ─────────────────────────────────
+
+  describe("payment limits", function () {
+    // 19 other recipients in each of 2 streams = 38 payments (the payee's own split is not counted).
+    function heavyStreams(payee, recipientsPerStream = 19) {
+      return [Stream.Guarantee, Stream.TicketRevenue].map((stream) => ({
+        stream,
+        splits: [
+          ...Array.from({ length: recipientsPerStream }, () => ({ recipient: ethers.Wallet.createRandom().address, bps: 1 })),
+          { recipient: payee.address, bps: 10_000 - recipientsPerStream },
+        ],
+      }));
+    }
+
+    it("refuses an agreement that would make the plan heavier than 150 payments, and frees room when one is removed", async function () {
+      const heavy = [];
+      for (let i = 0; i < 4; i++) heavy.push(await makeAgreement(artist, member, heavyStreams(artist)));
+      for (let i = 0; i < 3; i++) await splitter.connect(artist).addAgreement(artist.address, heavy[i].target);
+      expect(await splitter.activePayments(artist.address)).to.equal(114);                      // 3 x 38
+      await expect(splitter.connect(artist).addAgreement(artist.address, heavy[3].target))
+        .to.be.revertedWithCustomError(splitter, "PlanTooHeavy");                               // 114 + 38 = 152
+
+      const light = await makeAgreement(artist, member, memberStreams(member, artist));         // 2 payments
+      await splitter.connect(artist).addAgreement(artist.address, light.target);
+      expect(await splitter.activePayments(artist.address)).to.equal(116);
+
+      await splitter.connect(artist).removeAgreement(artist.address, heavy[0].target);
+      expect(await splitter.activePayments(artist.address)).to.equal(78);
+      await splitter.connect(artist).addAgreement(artist.address, heavy[3].target);
+      expect(await splitter.activePayments(artist.address)).to.equal(116);
+      expect((await splitter.getEntries(artist.address))[0].payments).to.equal(38);
+    });
+
+    it("allows exactly 150 payments", async function () {
+      const a = await makeAgreement(artist, member, heavyStreams(artist));                      // 38
+      const b = await makeAgreement(artist, member, heavyStreams(artist));                      // 38
+      const c = await makeAgreement(artist, member, heavyStreams(artist));                      // 38
+      const d = await makeAgreement(artist, member, [                                           // 36 more = 150
+        { stream: Stream.Guarantee, splits: [...Array.from({ length: 18 }, () => ({ recipient: ethers.Wallet.createRandom().address, bps: 1 })), { recipient: artist.address, bps: 9_982 }] },
+        { stream: Stream.TicketRevenue, splits: [...Array.from({ length: 18 }, () => ({ recipient: ethers.Wallet.createRandom().address, bps: 1 })), { recipient: artist.address, bps: 9_982 }] },
+      ]);
+      for (const x of [a, b, c, d]) await splitter.connect(artist).addAgreement(artist.address, x.target);
+      expect(await splitter.activePayments(artist.address)).to.equal(150);
+      // One more payment is already too many.
+      const extra = await makeAgreement(artist, member, [
+        { stream: Stream.Guarantee, splits: [{ recipient: member.address, bps: 2_000 }, { recipient: artist.address, bps: 8_000 }] },
+      ]);
+      await expect(splitter.connect(artist).addAgreement(artist.address, extra.target))
+        .to.be.revertedWithCustomError(splitter, "PlanTooHeavy");
+    });
+
+    it("limits one show's fill-ins to 50 payments", async function () {
+      const b = await newShow("fill-weight");
+      const f1 = await makeAgreement(artist, member, heavyStreams(artist));                     // 38
+      const f2 = await makeAgreement(artist, member, heavyStreams(artist));                     // 38 -> 76, over 50
+      for (const f of [f1, f2]) await edge(f.target, b.show.target, [artist, member, promoter]);
+      await splitter.connect(artist).addFillIn(artist.address, b.escrow.target, f1.target, ZERO_HASH);
+      expect(await splitter.fillInPayments(artist.address, b.escrow.target)).to.equal(38);
+      await expect(splitter.connect(artist).addFillIn(artist.address, b.escrow.target, f2.target, ZERO_HASH))
+        .to.be.revertedWithCustomError(splitter, "PlanTooHeavy");
+
+      // The limit is per show: the same agreement fits on another show.
+      const b2 = await newShow("fill-weight-2");
+      await edge(f2.target, b2.show.target, [artist, member, promoter]);
+      await splitter.connect(artist).addFillIn(artist.address, b2.escrow.target, f2.target, ZERO_HASH);
+    });
+  });
+
   it("refuses a zero address at deployment", async function () {
     const F = await ethers.getContractFactory("EarningsSplitter");
     await expect(F.deploy(ethers.ZeroAddress, registry.target)).to.be.revertedWithCustomError(F, "ZeroAddress");

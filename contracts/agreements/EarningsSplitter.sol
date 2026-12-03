@@ -52,6 +52,7 @@ contract EarningsSplitter is ReentrancyGuard {
     error PlanFull();
     error TooManyActiveAgreements();
     error TooManyFillIns();
+    error PlanTooHeavy();
     error ShowAlreadyStarted();
     error ShowNotStarted();
     error NoStartTime();
@@ -64,12 +65,20 @@ contract EarningsSplitter is ReentrancyGuard {
     uint256 public constant MAX_ACTIVE_ENTRIES   = 20;   // in the plan right now
     uint256 public constant MAX_FILL_INS_PER_SHOW = 10;
     uint256 public constant STREAM_COUNT         = 6;
+    /// @notice The most payments one `distribute` call can ever have to make for a payee's plan
+    ///         (defaults) and for one show's fill-ins. A payment is one split to one recipient in
+    ///         one stream. The limits keep `distribute` far inside one transaction's gas, even
+    ///         with a token that costs more than a plain one (measured: about 40,000 gas each
+    ///         with a plain token, so 200 payments are about 8,000,000 of the 16,777,216 cap).
+    uint256 public constant MAX_PLAN_PAYMENTS    = 150;
+    uint256 public constant MAX_FILL_IN_PAYMENTS = 50;
     uint256 internal constant MAX_SPLITS         = 20;   // StandingAgreement.MAX_SPLITS_PER_STREAM
 
     struct Entry {
         address agreement;
         uint64  addedAt;
         uint64  removedAt;      // 0 = still in the plan
+        uint16  payments;       // splits to other recipients, over all streams
     }
 
     IShowFactoryLike public immutable showFactory;
@@ -77,6 +86,8 @@ contract EarningsSplitter is ReentrancyGuard {
 
     mapping(address => Entry[]) internal _entries;                          // payee => default agreements
     mapping(address => uint256) public activeEntryCount;                    // payee => entries with removedAt == 0
+    mapping(address => uint256) public activePayments;                      // payee => payments of the entries with removedAt == 0
+    mapping(address => mapping(address => uint256)) public fillInPayments;  // payee => escrow => payments of its fill-ins
     mapping(address => mapping(address => mapping(address => bool))) public excluded;   // payee => escrow => agreement
     mapping(address => mapping(address => address[])) internal _fillIns;    // payee => escrow => agreements
 
@@ -138,8 +149,12 @@ contract EarningsSplitter is ReentrancyGuard {
         if (n >= MAX_ENTRIES) revert PlanFull();
         if (activeEntryCount[payee] >= MAX_ACTIVE_ENTRIES) revert TooManyActiveAgreements();
 
-        list.push(Entry(agreement, uint64(block.timestamp), 0));
+        uint256 payments = _paymentCount(agreement, payee);
+        if (activePayments[payee] + payments > MAX_PLAN_PAYMENTS) revert PlanTooHeavy();
+
+        list.push(Entry(agreement, uint64(block.timestamp), 0, uint16(payments)));
         activeEntryCount[payee]++;
+        activePayments[payee] += payments;
         emit AgreementAdded(payee, agreement);
     }
 
@@ -152,6 +167,7 @@ contract EarningsSplitter is ReentrancyGuard {
             if (list[i].agreement == agreement && list[i].removedAt == 0) {
                 list[i].removedAt = uint64(block.timestamp);
                 activeEntryCount[payee]--;
+                activePayments[payee] -= list[i].payments;
                 emit AgreementRemoved(payee, agreement);
                 return;
             }
@@ -189,6 +205,9 @@ contract EarningsSplitter is ReentrancyGuard {
             if (list[i] == agreement) revert AlreadyAdded();
         }
         if (n >= MAX_FILL_INS_PER_SHOW) revert TooManyFillIns();
+        uint256 payments = _paymentCount(agreement, payee);
+        if (fillInPayments[payee][escrow] + payments > MAX_FILL_IN_PAYMENTS) revert PlanTooHeavy();
+        fillInPayments[payee][escrow] += payments;
         list.push(agreement);
         emit FillInAdded(payee, escrow, agreement, _otherParty(agreement, payee));
     }
@@ -313,6 +332,17 @@ contract EarningsSplitter is ReentrancyGuard {
 
         out = new address[](n);
         for (uint256 i = 0; i < n; i++) out[i] = tmp[i];
+    }
+
+    /// @dev How many payments an agreement can make for `payee` in one `distribute`: its splits to
+    ///      anyone but the payee, over all streams. An agreement's splits never change.
+    function _paymentCount(address agreement, address payee) internal view returns (uint256 count) {
+        for (uint8 s = 0; s < STREAM_COUNT; s++) {
+            StandingAgreement.Split[] memory splits = StandingAgreement(agreement).getStreamSplits(Stream(s));
+            for (uint256 j = 0; j < splits.length; j++) {
+                if (splits[j].recipient != payee) count++;
+            }
+        }
     }
 
     function _inPlanNow(address payee, address agreement) internal view returns (bool) {

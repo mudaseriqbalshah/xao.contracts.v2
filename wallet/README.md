@@ -22,6 +22,7 @@ npx hardhat test     # runs offline against the saved EntryPoint v0.8 code
 Step 3 (more Primaries, the Vault, one-time addresses) is in `lib/` and `docs/STEP3-SPEC.md`.
 Step 4 (a person's wallet acting for a Mini-Org, NFTs for the Mini-Org) is in `docs/STEP4-SPEC.md`. Its test, `test/MiniOrgWithWallet.test.js`, loads the main project's compiled contracts, so run `npx hardhat compile` in the parent folder first.
 Step 5 (automatic money sharing, `EarningsSplitter` in the main contracts project) is in `docs/STEP5-SPEC.md`.
+For an outside reviewer: start with `docs/REVIEW-PACK.md`.
 Fuzz and invariant tests (Foundry): see `../test/foundry/README.md`; the wallet's own are in `test/foundry/`, run with `forge test` in this folder.
 
 ## Rules

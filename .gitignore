@@ -47,3 +47,6 @@ build/
 out-foundry/
 cache-foundry/
 /lib/
+
+# Real on-chain code the tests read from the network (not committed)
+.chain-cache/

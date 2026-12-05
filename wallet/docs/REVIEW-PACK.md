@@ -145,7 +145,7 @@ other functions are not guarded against a payout token with hooks.
 ### 5.5 Repository and process
 
 - `hardhat.config.js` contains a hardcoded fallback explorer API key (the Basescan key, not a signing key). It should be rotated and the fallback removed; the repository is public.
-- The EntryPoint runtime code in `wallet/test/fixtures/entrypoint-v08.json` is GPL code. Decision pending: keep it as a test fixture or fetch it from the network at test time.
+- The EntryPoint (GPL) is not kept in the repository any more: the tests read it from Base Sepolia, check it against a pinned hash and cache it (`wallet/test/chainCode.js`). A copy of that code is still in the git history of this public repository, from before this change.
 - Deployment is not decided: the factory and the passkey verifier should go through a deterministic deployer so the wallet has the same address on every EVM chain, and this must be settled before the first mainnet deployment.
 - A deployment script exists (`scripts/deployWallet.js`) and has been rehearsed on the local network, never on a live one. Nothing from this work is deployed. No contract is verified on an explorer (on purpose).
 

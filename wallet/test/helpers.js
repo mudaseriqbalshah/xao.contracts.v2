@@ -1,7 +1,6 @@
 const { ethers, network } = require("hardhat");
 const crypto = require("crypto");
-const fixture = require("./fixtures/entrypoint-v08.json");
-const announcerFixture = require("./fixtures/announcer-5564.json");
+const { loadChainCode } = require("./chainCode");
 
 const coder = ethers.AbiCoder.defaultAbiCoder();
 const P256_N = BigInt("0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551");
@@ -20,11 +19,12 @@ const ENTRY_POINT_ABI = [
 ];
 
 async function installEntryPoint() {
-  for (const { address, code } of [fixture.entryPoint, fixture.senderCreator]) {
+  const chain = await loadChainCode();
+  for (const { address, code } of [chain.entryPoint, chain.senderCreator]) {
     await network.provider.send("hardhat_setCode", [address, code]);
   }
   const [bundler] = await ethers.getSigners();
-  return new ethers.Contract(fixture.entryPoint.address, ENTRY_POINT_ABI, bundler);
+  return new ethers.Contract(chain.entryPoint.address, ENTRY_POINT_ABI, bundler);
 }
 
 // ─── signers ────────────────────────────────────────────────────────────
@@ -93,9 +93,10 @@ async function deploy() {
   const verifier = await (await ethers.getContractFactory("XaoPasskeyVerifier")).deploy();
   const factory = await (await ethers.getContractFactory("XaoWalletFactory")).deploy();
   const Wallet = await ethers.getContractFactory("XaoWallet");
-  await network.provider.send("hardhat_setCode", [announcerFixture.address, announcerFixture.code]);
+  const { announcer: announcerCode } = await loadChainCode();
+  await network.provider.send("hardhat_setCode", [announcerCode.address, announcerCode.code]);
   const announcer = new ethers.Contract(
-    announcerFixture.address,
+    announcerCode.address,
     [
       "function announce(uint256 schemeId, address stealthAddress, bytes ephemeralPubKey, bytes metadata)",
       "event Announcement(uint256 indexed schemeId, address indexed stealthAddress, address indexed caller, bytes ephemeralPubKey, bytes metadata)",

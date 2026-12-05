@@ -7,7 +7,7 @@ stay on 0.8.20 and OpenZeppelin 5.4 exactly as deployed.
 ```
 cd wallet
 npm install          # OpenZeppelin 5.7 only; Hardhat comes from the parent folder
-npx hardhat test     # runs offline against the saved EntryPoint v0.8 code
+npx hardhat test     # the first run reads the real EntryPoint v0.8 code from Base Sepolia, then works offline
 ```
 
 ## What is here
@@ -44,11 +44,13 @@ Fuzz and invariant tests (Foundry): see `../test/foundry/README.md`; the wallet'
 - Signature format: `uint16(signer length) || signer || signature`. A signer is 20 bytes
   (an address) or `verifier || key` (ERC-7913); for passkeys the key is `qx || qy`.
 
-## Test fixtures
+## Real on-chain code in the tests
 
-`test/fixtures/entrypoint-v08.json` (the real EntryPoint v0.8 and its SenderCreator) and
-`test/fixtures/announcer-5564.json` (the ERC-5564 Announcer) are runtime code copied from Base
-Sepolia by `scripts/fetchEntryPoint.js`. The tests install them at their real addresses.
+The tests need three real contracts at their real addresses: the ERC-4337 EntryPoint v0.8, its SenderCreator and the
+ERC-5564 Announcer. Their code is **not in this repository** (the EntryPoint is GPL code). `test/chainCode.js` reads it from
+Base Sepolia the first time, checks it against a hash pinned in that file (a different code is an error), and keeps a copy in
+`.chain-cache/` (not committed), so later runs work offline. `node scripts/prefetchChainCode.js` fills the cache ahead of time;
+`CHAIN_CODE_RPC` points it at another Base Sepolia node.
 
 ## Not covered yet
 

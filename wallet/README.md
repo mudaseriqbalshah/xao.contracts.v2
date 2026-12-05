@@ -24,6 +24,7 @@ Step 4 (a person's wallet acting for a Mini-Org, NFTs for the Mini-Org) is in `d
 Step 5 (automatic money sharing, `EarningsSplitter` in the main contracts project) is in `docs/STEP5-SPEC.md`.
 For an outside reviewer: start with `docs/REVIEW-PACK.md`.
 A local rehearsal of the whole money flow (two Mini-Orgs, a show, the member's agreement, sharing, an NFT) is `../scripts/flowWallet.js`: `npx hardhat run scripts/flowWallet.js` in the parent folder. It refuses to run on a live network.
+Deployment of the wallet work: `../scripts/deployWallet.js` (reads the Phase 2 record, deploys the new Mini-Org, agreement and sharing contracts, and the wallet factory and passkey verifier through the deterministic deployer so they get the same address on every chain). On a live network it does a dry run unless `CONFIRM_DEPLOY=yes`. Compile this project first (`npx hardhat compile` here), because the script uses its build.
 Fuzz and invariant tests (Foundry): see `../test/foundry/README.md`; the wallet's own are in `test/foundry/`, run with `forge test` in this folder.
 
 ## Rules

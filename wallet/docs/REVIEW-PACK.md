@@ -147,7 +147,7 @@ other functions are not guarded against a payout token with hooks.
 - `hardhat.config.js` contains a hardcoded fallback explorer API key (the Basescan key, not a signing key). It should be rotated and the fallback removed; the repository is public.
 - The EntryPoint runtime code in `wallet/test/fixtures/entrypoint-v08.json` is GPL code. Decision pending: keep it as a test fixture or fetch it from the network at test time.
 - Deployment is not decided: the factory and the passkey verifier should go through a deterministic deployer so the wallet has the same address on every EVM chain, and this must be settled before the first mainnet deployment.
-- No deployment script has been run. No contract is verified on an explorer (on purpose).
+- A deployment script exists (`scripts/deployWallet.js`) and has been rehearsed on the local network, never on a live one. Nothing from this work is deployed. No contract is verified on an explorer (on purpose).
 
 ### 5.6 A point to check first
 

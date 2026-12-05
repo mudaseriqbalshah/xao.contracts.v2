@@ -3,7 +3,11 @@ require("@nomicfoundation/hardhat-toolbox");
 require("@openzeppelin/hardhat-upgrades");
 require("dotenv").config();
 
-const PRIVATE_KEY = process.env.PRIVATE_KEY || "0x0000000000000000000000000000000000000000000000000000000000000000";
+// No fallback keys. A missing PRIVATE_KEY means the live networks have no account, so a deploy stops
+// with "no signer" instead of signing with a key everybody knows. A missing BASESCAN_API_KEY makes
+// `hardhat verify` stop; tests and compiling do not need either.
+const PRIVATE_KEY = process.env.PRIVATE_KEY;
+const ACCOUNTS = PRIVATE_KEY ? [PRIVATE_KEY] : [];
 const BASE_RPC = process.env.BASE_RPC || "https://mainnet.base.org";
 
 const settingsWithRuns = (runs) => ({
@@ -41,19 +45,19 @@ module.exports = {
     },
     base: {
       url: BASE_RPC,
-      accounts: [PRIVATE_KEY],
+      accounts: ACCOUNTS,
       chainId: 8453,
     },
     baseSepolia: {
       url: "https://sepolia.base.org",
-      accounts: [PRIVATE_KEY],
+      accounts: ACCOUNTS,
       chainId: 84532,
     },
   },
   etherscan: {
     apiKey: {
-      base: process.env.BASESCAN_API_KEY || "1HUI6UTTVE64IMQYPH85UCWA12JXXM4CEQ",
-      baseSepolia: process.env.BASESCAN_API_KEY || "1HUI6UTTVE64IMQYPH85UCWA12JXXM4CEQ",
+      base: process.env.BASESCAN_API_KEY,
+      baseSepolia: process.env.BASESCAN_API_KEY,
     },
     customChains: [
       {

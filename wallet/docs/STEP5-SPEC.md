@@ -80,8 +80,12 @@ the limits: at most 150 + 50 = 200 payments in one call.
 Measured on the local chain (`test/EarningsSplitterGas.test.js`, new recipients, plain token): about
 39,000 gas per payment plus about 170,000 fixed. The most one call can make (200 payments) is about
 8.0 million gas, 47% of the 16,777,216 per-transaction cap (EIP-7825). That leaves room for a token that costs
-twice as much as a plain one. A real USDC transfer costs more than the test token, so re-measure on Base
-Sepolia with the real token.
+twice as much as a plain one.
+
+On Base Sepolia with the real test USDC, two `distribute` calls with 2 payments each used 275,403 and 292,219 gas
+(the same plan on the local model: about 248,000). Putting the whole difference on the two payments gives about 61,000 gas
+each, so 200 payments would be about 12.4 million, about 74% of the cap. That is an estimate from small calls, not a
+measurement of a large one.
 
 ## 6. Not in this step
 
@@ -92,7 +96,7 @@ Sepolia with the real token.
 
 ## 7. Open items
 
-- Gas with the real USDC on Base Sepolia (section 5a is measured with a plain test token).
+- A measured large call with the real USDC (section 5a has only small ones).
 - The splitter accepts any contract that names the payee as a party and answers `getStreamSplits`; it
   does not check that the agreement came from the official `StandingAgreementFactory`. Only the payee's
   own plan authority can add one, so a fake agreement can only hurt its own plan. An official-factory

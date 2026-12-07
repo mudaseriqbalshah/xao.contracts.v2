@@ -19,5 +19,11 @@ nothing is on mainnet, and nothing here has had an outside security review.
 Reused from the Phase 2 deployment: GraphRegistry `0x735d9fC5D1aF78D64f997533245242298AcfC0f0`, ShowFactory
 `0x1c4A558D39C87651B09DA82fD3FDFBDA29ee7105`, MiniOrgGrant implementation `0x450a4C3aD743F5872229e636e7F25609EC9B3fC1`.
 
+### Run on this deployment
+
+- `wallet/scripts/bundlerTest.js` (live): 16 of 16. Wallet creation, passkey signing and USDC fees through Pimlico.
+- `scripts/flowWallet.js` (live): 21 of 21. Two Mini-Orgs, four shows with the real ShowFactory and test USDC, the sharing plan,
+  a member left out of a show, a member leaving after a show started, an NFT held and sent. The plan limit is checked locally only.
+
 Mini-Orgs and standing agreements made by the old factories keep the old code (no NFTs, no `wasInEffectAt`); the app has to use
 the new factories. The two deterministic addresses come out the same on another EVM chain only when deployed from the same build.

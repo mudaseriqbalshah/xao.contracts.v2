@@ -115,7 +115,8 @@ Not tested:
 
 1. **A real phone passkey through a browser** (the test builds the WebAuthn message in software).
 2. **Other providers** (Alchemy, our own bundler). The public endpoint is heavily rate limited.
-3. **Gas of the splitter with the real USDC** (its transfer costs more than the test token; the limits leave a factor of about two).
+3. **A large `distribute` with the real USDC.** Small calls on Base Sepolia used 275,000 to 292,000 gas for 2 payments; extrapolated,
+   the most one call can make (200 payments) is about 12.4M gas, 74% of the per-transaction cap (`STEP5-SPEC.md`, 5a).
 
 ### 5.2 Design decisions that carry risk
 

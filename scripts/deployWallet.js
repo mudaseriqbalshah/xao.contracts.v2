@@ -2,6 +2,7 @@
 const hre = require("hardhat");
 const fs = require("fs");
 const path = require("path");
+const { execSync } = require("child_process");
 require("dotenv").config();
 
 /**
@@ -17,8 +18,9 @@ require("dotenv").config();
  * Deploys (through the deterministic deployer 0x4e59b448...956C, so they get the same address on every chain):
  *   Wallet           XaoPasskeyVerifier, XaoWalletFactory (creates the XaoWallet implementation itself)
  *
- * The wallet contracts live in the wallet/ project (another compiler). Compile it first:
- *   cd wallet && npx hardhat compile
+ * The wallet contracts live in the wallet/ project (another compiler). This script builds both projects from
+ * the source every time (a build left over from an experiment must never be deployed), and a real deployment
+ * refuses to run while a contract has uncommitted changes.
  * The address depends on the exact bytes. To get the same address on another chain, deploy from the same
  * build: this script writes the hash of each init code, and warns when it differs from a record of another chain.
  *
@@ -73,6 +75,37 @@ function check(label, actual, expected) {
     throw new Error(`wiring check failed: ${label} is ${actual}, expected ${expected}`);
   }
   console.log(`✓ ${label}`);
+}
+
+// Build both projects again from the source on disk. The wallet project is read from its build output, so a
+// stale or experimental build there would otherwise be deployed as it is.
+async function freshBuild() {
+  console.log("Building both projects from the source...");
+  await hre.run("compile", { force: true, quiet: true });
+  // without the parent's --network: the wallet project has no live networks
+  const env = { ...process.env };
+  delete env.HARDHAT_NETWORK;
+  execSync("npx hardhat compile --force", { cwd: path.join(__dirname, "..", "wallet"), stdio: "pipe", env });
+  console.log("✓ built");
+}
+
+// What gets deployed must be what is committed.
+function checkCommitted() {
+  const dirty = execSync("git status --porcelain -- contracts wallet/contracts hardhat.config.js wallet/hardhat.config.js wallet/package.json", {
+    cwd: path.join(__dirname, ".."),
+  }).toString().trim();
+  if (!dirty) {
+    const commit = execSync("git rev-parse HEAD", { cwd: path.join(__dirname, "..") }).toString().trim();
+    console.log(`✓ the contracts are as committed (${commit.slice(0, 7)})`);
+    return commit;
+  }
+  const message = `Contract files have uncommitted changes:
+${dirty}`;
+  if (!LOCAL && !DRY) throw new Error(`${message}
+Commit them (or throw them away) before deploying.`);
+  console.log(`! ${message}
+  (a real deployment would refuse)`);
+  return null;
 }
 
 // The local network allows any size, so check against the real limit ourselves.
@@ -180,7 +213,8 @@ async function main() {
   console.log(`Balance:   ${ethers.formatEther(balance)} ETH\n`);
   if (!LOCAL && !DRY && balance === 0n) throw new Error("The deployer has no ETH for gas.");
 
-  await hre.run("compile");
+  const commit = checkCommitted();
+  await freshBuild();
   const walletArtifacts = loadWalletArtifacts();
   await checkSizes(walletArtifacts);
 
@@ -235,6 +269,7 @@ async function main() {
     miniOrgGrant: orgGrant,
     deterministicDeployer: DETERMINISTIC_DEPLOYER,
     salt: SALT,
+    commit,
     contracts: {},
     constructorArgs: {},
     txHashes: {},

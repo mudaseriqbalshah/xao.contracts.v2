@@ -103,9 +103,18 @@ The seed phrase and the wallet code are separate parts. The seed phrase and its 
 
 ## 10. Open items
 
-- **Paymaster and a wallet that is not deployed yet.** Real token paymasters may check the token
-  allowance before the operation runs (the `approve` is part of the operation). The tests use a
-  paymaster that charges afterwards. Needs a test on Base Sepolia with the real provider
-  (Pimlico). If it fails, the fix is an allowance set when the wallet is created, approved by its owner.
-- Real bundler rules for the passkey check and for these operations (same test).
+**Answered on Base Sepolia** (`scripts/bundlerTest.js`, Pimlico's public bundler and ERC-20 paymaster, EntryPoint v0.8,
+real Base Sepolia USDC, 16 checks passed):
+
+- A wallet that is not deployed yet can pay its first operation in USDC, with the `approve` for the paymaster inside that
+  same operation. No change to the wallet is needed. First operation (wallet creation and a transfer): about 0.0037 USDC.
+- The bundler accepts the passkey check during validation, including for the first operation of a new wallet.
+- It refuses a passkey-signed call to an owner-only function (AA24) and a creation with an approval the owner did not sign (AA13).
+
+**Still open:**
+
+- The passkey signatures in that test come from a software authenticator that builds the WebAuthn message the way a browser does.
+  A real phone passkey through a browser has not been tried (that is app work).
+- Only Pimlico was tried. Alchemy as a second provider, and running our own bundler, were not.
+- The public endpoint limits requests quickly; the app needs an API key.
 - Outside review of the wallet and this scheme.

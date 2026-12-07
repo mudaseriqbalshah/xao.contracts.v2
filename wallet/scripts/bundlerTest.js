@@ -18,7 +18,7 @@
 //       deployer, so it needs both of these and nothing is sent without CONFIRM_LIVE=yes:
 //         - deployments/baseSepolia-wallet.json (written by scripts/deployWallet.js: wallet factory and passkey verifier)
 //         - PRIVATE_KEY in ../.env (the deployer; there is no fallback key)
-//       The LIVE transport has NOT been run yet.
+//       Run once on Base Sepolia against the contracts in docs/DEPLOYMENTS.md: 16 of 16 checks passed.
 //
 // Env: LIVE, CONFIRM_LIVE, BUNDLER_RPC, BASE_SEPOLIA_RPC, WALLET_FUND_USDC (default 0.3)
 const fs = require("fs");
@@ -198,9 +198,12 @@ async function runCases(env) {
       const r = await submit(env, { signer: primary.phone, sender: primary.address, calls: [self], label: "operation E" });
       outcome = r.success === false ? "the operation ran and its call failed" : "the call went through";
     } catch (e) {
-      outcome = "the bundler refused it while estimating";                  // a real bundler may stop it before it is sent
+      // a real bundler may stop it while estimating, but only a refusal about the call counts, not a network error
+      const text = String(e.shortMessage || e.message || e);
+      outcome = /revert|AA23|AA95|execution|simulation/i.test(text) ? `the bundler refused it: ${text.replace(/\s+/g, " ").slice(0, 100)}` : `error: ${text.slice(0, 200)}`;
     }
-    check("the wallet's call to itself does not change anything", outcome !== "the call went through", outcome);
+    check("the wallet's call to itself does not change anything",
+      outcome === "the operation ran and its call failed" || outcome.startsWith("the bundler refused it"), outcome);
     eq("the owner is unchanged", await wallet.owner(), primary.owner.bytes);
   });
 
@@ -286,11 +289,22 @@ async function liveEnv() {
   Wallet.interface = new ethers.Interface(["function execute(bytes32 mode, bytes executionData)", "function setOwner(bytes)"]);
 
   let id = 0;
+  // The public endpoint limits how often it answers: wait and try again for that, and show every other answer in full.
   async function rpc(method, params) {
-    const res = await fetch(BUNDLER_RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) });
-    const json = await res.json();
-    if (json.error) throw new Error(`${method}: ${json.error.message}${json.error.data ? " " + JSON.stringify(json.error.data).slice(0, 200) : ""}`);
-    return json.result;
+    for (let attempt = 1; ; attempt++) {
+      const res = await fetch(BUNDLER_RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) });
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch { /* not JSON */ }
+      if (json && json.result !== undefined && !json.error) return json.result;
+      const limited = res.status === 429 || /rate.?limit|too many requests/i.test(text);
+      if (limited && attempt <= 6) {
+        console.log(`    (the endpoint is limiting requests: waiting ${attempt * 10}s)`);
+        await new Promise((r) => setTimeout(r, attempt * 10_000));
+        continue;
+      }
+      throw new Error(`${method}: HTTP ${res.status} ${text.slice(0, 300)}`);
+    }
   }
   const chainHex = hex(CHAIN_ID);
   const context = (tokenAddress) => ({ token: tokenAddress });
@@ -311,17 +325,20 @@ async function liveEnv() {
     async paymasterData(op, tokenAddress) { return paymasterFields(await rpc("pm_getPaymasterData", [toRpc(op), ENTRY_POINT, chainHex, context(tokenAddress)])); },
     async send(op) { return rpc("eth_sendUserOperation", [toRpc(op), ENTRY_POINT]); },
     async receipt(hash) {
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 30; i++) {
         const r = await rpc("eth_getUserOperationReceipt", [hash]);
-        if (r) return { success: r.success, actualGasCost: BigInt(r.actualGasCost), actualGasUsed: BigInt(r.actualGasUsed), txHash: r.receipt.transactionHash };
-        await new Promise((res) => setTimeout(res, 3000));
+        if (r) {
+          await provider.waitForTransaction(r.receipt.transactionHash, 2);   // the public node can lag a block behind
+          return { success: r.success, actualGasCost: BigInt(r.actualGasCost), actualGasUsed: BigInt(r.actualGasUsed), txHash: r.receipt.transactionHash };
+        }
+        await new Promise((res) => setTimeout(res, 6000));
       }
       throw new Error(`no receipt for ${hash} after 2 minutes`);
     },
   };
   return {
     transport: "live", provider, entryPoint, bundler, token, factory, verifier: deployed.XaoPasskeyVerifier, Wallet,
-    fund: async (to, amount) => (await (await token.transfer(to, amount)).wait()),
+    fund: async (to, amount) => (await (await token.transfer(to, amount)).wait(2)),
   };
 }
 

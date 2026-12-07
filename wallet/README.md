@@ -25,7 +25,7 @@ Step 5 (automatic money sharing, `EarningsSplitter` in the main contracts projec
 For an outside reviewer: start with `docs/REVIEW-PACK.md`.
 A local rehearsal of the whole money flow (two Mini-Orgs, a show, the member's agreement, sharing, an NFT) is `../scripts/flowWallet.js`: `npx hardhat run scripts/flowWallet.js` in the parent folder. It refuses to run on a live network.
 Deployment of the wallet work: `../scripts/deployWallet.js` (reads the Phase 2 record, deploys the new Mini-Org, agreement and sharing contracts, and the wallet factory and passkey verifier through the deterministic deployer so they get the same address on every chain). On a live network it does a dry run unless `CONFIRM_DEPLOY=yes`. The script builds both projects from the source every time, so an old build is never deployed.
-The open question about a real bundler and a USDC paymaster is tested by `scripts/bundlerTest.js`: `npx hardhat run scripts/bundlerTest.js` rehearses it on the local chain with stand-ins (16 checks); `LIVE=yes CONFIRM_LIVE=yes node scripts/bundlerTest.js` sends real operations on Base Sepolia through Pimlico's bundler and USDC paymaster (the public endpoint needs no API key). The live part has not been run yet.
+The open question about a real bundler and a USDC paymaster is tested by `scripts/bundlerTest.js`: `npx hardhat run scripts/bundlerTest.js` rehearses it on the local chain with stand-ins (16 checks); `LIVE=yes CONFIRM_LIVE=yes node scripts/bundlerTest.js` sends real operations on Base Sepolia through Pimlico's bundler and USDC paymaster (the public endpoint needs no API key). The live run passed all 16 checks on Base Sepolia (see `docs/STEP3-SPEC.md`, section 10).
 Fuzz and invariant tests (Foundry): see `../test/foundry/README.md`; the wallet's own are in `test/foundry/`, run with `forge test` in this folder.
 
 ## Rules
@@ -55,6 +55,5 @@ Base Sepolia the first time, checks it against a hash pinned in that file (a dif
 
 ## Not covered yet
 
-- A real bundler and a real USDC token paymaster on Base Sepolia (passkey checks must be allowed
-  in the bundler's validation rules, and the paymaster must serve a wallet that is not deployed yet).
+- A real phone passkey through a browser, and a second bundler provider (Pimlico on Base Sepolia passed).
 - The outside security review (step 7). The contracts are on Base Sepolia only: see `docs/DEPLOYMENTS.md`.

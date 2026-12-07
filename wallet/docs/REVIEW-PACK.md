@@ -77,7 +77,7 @@ lose all power the moment the first owner grant is attached. Details in the cont
 | OpenZeppelin 5.7.0 (Account, ERC7821, ERC7739, ERC7913, WebAuthn verifier, UUPS) and 5.4.0 in the main project. | We did not re-audit it. The WebAuthn verifier is used unchanged. |
 | The ERC-4337 EntryPoint v0.8 at the canonical address. | Our tests install its real runtime code from Base Sepolia. |
 | The P-256 precompile (RIP-7212 / `0x100`) on Base. | Used by the passkey check (about 6,900 gas on Base). On a chain without it the check falls back to Solidity at about 3× the cost. |
-| Bundlers and paymasters (third parties). | They can censor or delay, not move funds. Real bundler and paymaster behaviour is **not tested yet** (5.1). The owner can always send from its own address if bundlers are down (tested). |
+| Bundlers and paymasters (third parties). | They can censor or delay, not move funds. Tested with Pimlico on Base Sepolia only (5.1). The owner can always send from its own address if bundlers are down (tested). |
 | The payout token (USDC). | A token that blocks addresses is handled (the share is held, not lost). A token with transfer hooks is only partly covered (5.3). |
 | `ShowFactory.isEscrow` and `EventEscrow.earnedBy` (the splitter believes them). | If an official escrow overstated what a payee earned, the splitter would share more than was paid. It never shares more than the escrow's ledger says. |
 | `GraphRegistry` (for fill-ins). | An active `APPLIES_TO` edge means all parties of both ends confirmed it. |
@@ -105,15 +105,17 @@ Evidence (all run from the repository; commands in section 7):
 
 ## 5. Known open items
 
-### 5.1 Not tested with the real thing
+### 5.1 Tested with the real thing, and what is not
 
-1. **Token paymaster and a wallet that is not deployed yet.** A one-time address pays its operations in USDC. Real
-   paymasters may check the allowance before the operation runs, while the `approve` is part of that operation. Our
-   tests use a stand-in that charges afterwards. If a real one refuses, the fix is an allowance set at creation, approved
-   by the owner. Needs a test on Base Sepolia with the real provider.
-2. **Bundler validation rules for the passkey check** (it reads storage and calls a verifier) and for these
-   operations. Same test.
-3. **Gas with the real USDC** (its transfer costs more than the test token; the limits leave a factor of about two).
+Tested on Base Sepolia with Pimlico's public bundler and ERC-20 paymaster (`wallet/scripts/bundlerTest.js`, 16 checks): a
+not-yet-deployed wallet pays its first operation in USDC with the `approve` inside it; a passkey signs a new wallet's first
+operation and later ones; a passkey cannot reach the owner-only functions; a forged passkey approval is refused.
+
+Not tested:
+
+1. **A real phone passkey through a browser** (the test builds the WebAuthn message in software).
+2. **Other providers** (Alchemy, our own bundler). The public endpoint is heavily rate limited.
+3. **Gas of the splitter with the real USDC** (its transfer costs more than the test token; the limits leave a factor of about two).
 
 ### 5.2 Design decisions that carry risk
 

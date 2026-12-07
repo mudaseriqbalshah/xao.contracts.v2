@@ -1,7 +1,7 @@
 # Review pack: XAO wallet, automatic money sharing, Mini-Org NFTs
 
 For an outside security reviewer. Phase 2G, branch `feat/phase-2` of `xao.contracts.v2`.
-Nothing here is deployed to a public network yet. Nothing has had an outside review.
+It is deployed on Base Sepolia only (`DEPLOYMENTS.md`), not on mainnet. Nothing has had an outside review.
 
 How to use this pack: section 1 says what is in scope, section 2 what each part is allowed to do, section 3
 what it trusts, section 4 what the tests claim and how they were checked, section 5 what we already know is
@@ -147,7 +147,7 @@ other functions are not guarded against a payout token with hooks.
 - `hardhat.config.js` contains a hardcoded fallback explorer API key (the Basescan key, not a signing key). It should be rotated and the fallback removed; the repository is public.
 - The EntryPoint (GPL) is not kept in the repository any more: the tests read it from Base Sepolia, check it against a pinned hash and cache it (`wallet/test/chainCode.js`). A copy of that code is still in the git history of this public repository, from before this change.
 - Deployment is not decided: the factory and the passkey verifier should go through a deterministic deployer so the wallet has the same address on every EVM chain, and this must be settled before the first mainnet deployment.
-- A deployment script exists (`scripts/deployWallet.js`) and has been rehearsed on the local network, never on a live one. Nothing from this work is deployed. No contract is verified on an explorer (on purpose).
+- `scripts/deployWallet.js` has deployed the contracts on Base Sepolia (`DEPLOYMENTS.md`). Nothing is on mainnet. No contract is verified on an explorer (on purpose).
 
 ### 5.6 A point to check first
 

@@ -57,4 +57,4 @@ Base Sepolia the first time, checks it against a hash pinned in that file (a dif
 
 - A real bundler and a real USDC token paymaster on Base Sepolia (passkey checks must be allowed
   in the bundler's validation rules, and the paymaster must serve a wallet that is not deployed yet).
-- Deployment, and the outside security review (step 7).
+- The outside security review (step 7). The contracts are on Base Sepolia only: see `docs/DEPLOYMENTS.md`.
